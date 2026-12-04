@@ -1,4 +1,4 @@
-﻿
+
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -9,15 +9,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
 
-  <!-- Images klasöründeki tüm fotoğrafları derleme klasörüne kopyala -->
+  <!-- Data klasöründeki tarifleri ve bütün fotoğrafları kopyala -->
   <ItemGroup>
-    <None Update="Images\**\*">
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
-    </None>
-
-    <!-- Tarif verilerini de derleme klasörüne kopyala -->
-    <None Update="Data\recipes.json">
+    <None Update="Data\**\*">
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
     </None>
