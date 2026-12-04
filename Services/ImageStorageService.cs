@@ -7,32 +7,30 @@ namespace RecipeBookApp.Services
     public class ImageStorageService
     {
         private readonly string _basePath;
+        private readonly string _dataFolder;
         private readonly string _imageFolder;
 
         public ImageStorageService()
         {
             _basePath = AppContext.BaseDirectory;
 
-            string dataFolder = Path.Combine(
-                _basePath,
-                "Data"
-            );
+            _dataFolder = Path.Combine(_basePath, "Data");
+            _imageFolder = Path.Combine(_dataFolder, "Images");
 
-            _imageFolder = Path.Combine(
-                dataFolder,
-                "Images"
-            );
-
+            Directory.CreateDirectory(_dataFolder);
             Directory.CreateDirectory(_imageFolder);
         }
 
+        // Fotoğrafı uygulamanın ortak Images klasörüne kaydeder.
         public string SaveImage(string sourcePath)
         {
-            if (!File.Exists(sourcePath))
+            if (string.IsNullOrWhiteSpace(sourcePath) ||
+                !File.Exists(sourcePath))
+            {
                 throw new FileNotFoundException(
-                    "Fotoğraf bulunamadı.",
-                    sourcePath
-                );
+                    "Kaydedilecek fotoğraf bulunamadı.",
+                    sourcePath);
+            }
 
             string fullSource = Path.GetFullPath(sourcePath);
             string fullImageFolder = Path.GetFullPath(_imageFolder);
@@ -44,82 +42,85 @@ namespace RecipeBookApp.Services
                 StringComparison.OrdinalIgnoreCase))
             {
                 return Path.Combine(
-                    "Data", "Images",
-                    Path.GetFileName(fullSource)
-                );
+                    "Data",
+                    "Images",
+                    Path.GetFileName(fullSource));
             }
 
             string extension = Path.GetExtension(sourcePath);
-            string fileName = Guid.NewGuid().ToString() + extension;
+            string fileName = Guid.NewGuid().ToString("N") + extension;
 
             string destinationPath = Path.Combine(
                 _imageFolder,
-                fileName
-            );
+                fileName);
 
-            File.Copy(sourcePath, destinationPath, true);
+            File.Copy(fullSource, destinationPath, false);
 
             return Path.Combine(
-                "Data", "Images", fileName
-            );
+                "Data",
+                "Images",
+                fileName);
         }
 
+        // JSON içerisinde bulunan fotoğraf yolunu gerçek dosya yoluna çevirir.
         public string GetAbsolutePath(string? imagePath)
         {
             if (string.IsNullOrWhiteSpace(imagePath))
                 return string.Empty;
 
-            // Önce kayıtlı yolun kendisini kontrol et.
-            if (Path.IsPathRooted(imagePath))
+            string normalized = imagePath
+                .Replace('\\', Path.DirectorySeparatorChar)
+                .Replace('/', Path.DirectorySeparatorChar);
+
+            // Önce tam dosya yolunu kontrol et.
+            if (Path.IsPathRooted(normalized))
             {
-                if (File.Exists(imagePath))
-                    return imagePath;
+                if (File.Exists(normalized))
+                    return normalized;
             }
             else
             {
-                string normalized = imagePath.Replace(
-                    '\\',
-                    Path.DirectorySeparatorChar
-                ).Replace(
-                    '/',
-                    Path.DirectorySeparatorChar
-                );
-
                 string directPath = Path.GetFullPath(
-                    Path.Combine(_basePath, normalized)
-                );
+                    Path.Combine(_basePath, normalized));
 
                 if (File.Exists(directPath))
                     return directPath;
             }
 
-            // Eski yol bulunamadıysa dosya adını ortak klasörde ara.
-            string fileName = Path.GetFileName(imagePath);
+            // Eski JSON yolları için dosya adını kullan.
+            string fileName = Path.GetFileName(normalized);
 
             if (string.IsNullOrWhiteSpace(fileName))
                 return string.Empty;
 
-            string newPath = Path.Combine(
-                _imageFolder,
-                fileName
-            );
+            // Yeni standart konum.
+            string newPath = Path.Combine(_imageFolder, fileName);
 
             if (File.Exists(newPath))
                 return newPath;
 
-            // Eski uygulama konumundaki Images klasörünü de kontrol et.
+            // Eski Images klasörü.
             string oldPath = Path.Combine(
                 _basePath,
                 "Images",
-                fileName
-            );
+                fileName);
 
             if (File.Exists(oldPath))
                 return oldPath;
 
+            // Eski Data klasörü veya proje konumundan gelebilecek dosyalar.
+            string oldDataPath = Path.Combine(
+                _basePath,
+                "Data",
+                fileName);
+
+            if (File.Exists(oldDataPath))
+                return oldDataPath;
+
             return string.Empty;
         }
 
+        // Eski fotoğraf yollarını yeni standart konuma taşır.
         public string MigrateImage(string? imagePath)
         {
             if (string.IsNullOrWhiteSpace(imagePath))
@@ -127,12 +128,14 @@ namespace RecipeBookApp.Services
 
             string resolvedPath = GetAbsolutePath(imagePath);
 
-            if (string.IsNullOrEmpty(resolvedPath))
+            // Dosya bulunamadıysa eski yolu silme veya değiştirme.
+            if (string.IsNullOrWhiteSpace(resolvedPath))
                 return imagePath;
 
             string fullResolved = Path.GetFullPath(resolvedPath);
             string fullImageFolder = Path.GetFullPath(_imageFolder);
 
+            // Zaten doğru klasördeyse yalnızca yolunu standartlaştır.
             if (string.Equals(
                 Path.GetDirectoryName(fullResolved),
                 fullImageFolder,
@@ -141,11 +144,11 @@ namespace RecipeBookApp.Services
                 return Path.Combine(
                     "Data",
                     "Images",
-                    Path.GetFileName(fullResolved)
-                );
+                    Path.GetFileName(fullResolved));
             }
 
-            return SaveImage(resolvedPath);
+            // Eski klasördeyse yeni klasöre kopyala.
+            return SaveImage(fullResolved);
         }
     }
 }
