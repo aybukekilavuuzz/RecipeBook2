@@ -18,15 +18,20 @@ namespace RecipeBookApp.Services
             string basePath = AppContext.BaseDirectory;
 
             string dataFolder = Path.Combine(basePath, "Data");
+
             Directory.CreateDirectory(dataFolder);
 
-            _filePath = Path.Combine(dataFolder, "recipes.json");
+            _filePath = Path.Combine(
+                dataFolder,
+                "recipes.json");
 
             string appDataPath = Environment.GetFolderPath(
                 Environment.SpecialFolder.LocalApplicationData);
 
             _oldFilePath = Path.Combine(
-                appDataPath, "RecipeBook", "recipes.json");
+                appDataPath,
+                "RecipeBook",
+                "recipes.json");
 
             _imageStorageService = new ImageStorageService();
         }
@@ -35,8 +40,9 @@ namespace RecipeBookApp.Services
         {
             try
             {
-                // Yeni konumda veri yoksa eski dosyayı kullan.
-                if (!File.Exists(_filePath) && File.Exists(_oldFilePath))
+                // Yeni konumda JSON yoksa eski konumdaki veriyi kurtar.
+                if (!File.Exists(_filePath) &&
+                    File.Exists(_oldFilePath))
                 {
                     File.Copy(_oldFilePath, _filePath, false);
                 }
@@ -54,39 +60,45 @@ namespace RecipeBookApp.Services
 
                 foreach (Recipe recipe in recipes)
                 {
-                    // Kapak fotoğrafının yolunu güncelle.
-                    if (!string.IsNullOrWhiteSpace(recipe.CoverImagePath))
+                    // Kapak fotoğrafı.
+                    if (!string.IsNullOrWhiteSpace(
+                        recipe.CoverImagePath))
                     {
-                        string newCoverPath =
-                            _imageStorageService.MigrateImage(
-                                recipe.CoverImagePath);
+                        string oldPath = recipe.CoverImagePath;
 
-                        if (newCoverPath != recipe.CoverImagePath)
+                        string newPath =
+                            _imageStorageService.MigrateImage(oldPath);
+
+                        if (newPath != oldPath)
                         {
-                            recipe.CoverImagePath = newCoverPath;
+                            recipe.CoverImagePath = newPath;
                             migrationNeeded = true;
                         }
                     }
 
-                    // Tarif adımlarındaki fotoğrafları güncelle.
-                    recipe.ImagePaths ??= new List<string>();
+                    // Adım fotoğrafları.
+                    if (recipe.ImagePaths == null)
+                    {
+                        recipe.ImagePaths = new List<string>();
+                        migrationNeeded = true;
+                    }
 
                     for (int i = 0; i < recipe.ImagePaths.Count; i++)
                     {
-                        string oldImagePath = recipe.ImagePaths[i];
+                        string oldPath = recipe.ImagePaths[i];
 
-                        string newImagePath =
-                            _imageStorageService.MigrateImage(oldImagePath);
+                        string newPath =
+                            _imageStorageService.MigrateImage(oldPath);
 
-                        if (newImagePath != oldImagePath)
+                        if (newPath != oldPath)
                         {
-                            recipe.ImagePaths[i] = newImagePath;
+                            recipe.ImagePaths[i] = newPath;
                             migrationNeeded = true;
                         }
                     }
                 }
 
-                // Değişiklik varsa yeni JSON dosyasına kaydet.
+                // Değişiklik varsa JSON dosyasını güncelle.
                 if (migrationNeeded)
                 {
                     SaveRecipes(recipes);
@@ -96,27 +108,45 @@ namespace RecipeBookApp.Services
             }
             catch (Exception ex)
             {
-                Console.WriteLine("Veriler yüklenirken hata: " + ex.Message);
-                return new List<Recipe>();
+                // Hata olduğunda boş liste döndürerek tarifleri
+                // yanlışlıkla yok olmuş gibi göstermiyoruz.
+                throw new InvalidDataException(
+                    "Tarifler yüklenemedi. JSON dosyanızı ve fotoğraf klasörünüzü kontrol edin.",
+                    ex);
             }
         }
 
         public void SaveRecipes(List<Recipe> recipes)
         {
+            string json = JsonSerializer.Serialize(
+                recipes,
+                new JsonSerializerOptions
+                {
+                    WriteIndented = true
+                });
+
+            string tempPath = _filePath + ".tmp";
+
             try
             {
-                string json = JsonSerializer.Serialize(
-                    recipes,
-                    new JsonSerializerOptions
-                    {
-                        WriteIndented = true
-                    });
+                File.WriteAllText(tempPath, json);
 
-                File.WriteAllText(_filePath, json);
+                // Önce geçici dosyaya yaz, ardından asıl dosyayı güncelle.
+                if (File.Exists(_filePath))
+                {
+                    File.Move(tempPath, _filePath, true);
+                }
+                else
+                {
+                    File.Move(tempPath, _filePath);
+                }
             }
-            catch (Exception ex)
+            catch
             {
-                Console.WriteLine("Veriler kaydedilirken hata: " + ex.Message);
+                if (File.Exists(tempPath))
+                    File.Delete(tempPath);
+
+                throw;
             }
         }
     }
